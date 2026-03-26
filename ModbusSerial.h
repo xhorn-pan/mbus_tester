@@ -1,0 +1,51 @@
+#pragma once
+#include <QObject>
+#include <QSerialPort>
+#include <QTimer>
+#include <QByteArray>
+#include <QStringList>
+
+// ModbusSerial: thin QSerialPort wrapper that handles RTU framing.
+// Uses a 3.5-character inter-frame silence gap timer to detect end-of-frame.
+// Validates CRC-16/ARC before emitting frameReceived().
+// Appends CRC-16/ARC before writing on sendFrame().
+class ModbusSerial : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ModbusSerial(QObject *parent = nullptr);
+    ~ModbusSerial() override;
+
+    bool open(const QString &portName, int baudRate);
+    void close();
+    bool isOpen() const;
+
+    // Sends a PDU (without CRC); CRC is appended internally.
+    void sendFrame(const QByteArray &frame);
+
+    // Returns list of available serial ports on the system.
+    static QStringList availablePorts();
+
+    // CRC helpers (public for unit-testing convenience)
+    static quint16 crc16(const QByteArray &data);
+    static bool    checkCrc(const QByteArray &frame); // last 2 bytes are CRC
+
+signals:
+    void frameReceived(const QByteArray &frame); // full ADU incl. CRC, CRC already validated
+    void frameSent(const QByteArray &frame);     // full ADU incl. CRC
+    void frameError(const QString &error);
+    void portError(const QString &error);
+
+private slots:
+    void onReadyRead();
+    void onInterFrameTimeout();
+    void onSerialError(QSerialPort::SerialPortError error);
+
+private:
+    QSerialPort *m_port      = nullptr;
+    QTimer      *m_ifTimer   = nullptr; // inter-frame gap timer
+    QByteArray   m_rxBuf;               // accumulation buffer
+
+    // Recalculate the inter-frame gap (3.5 chars) in ms given the baud rate.
+    int interFrameMs(int baud) const;
+};
