@@ -143,8 +143,6 @@ int ModbusSerial::interFrameMs(int baud) const {
   // 3.5 chars × 11 bits/char × 1000 ms/s ÷ baud
   int ms = (3500 * 11) / baud;
 
-  // Minimum 2 ms base, plus 10 ms padding.
-  // Why 10ms? It's the "sweet spot" for USB-to-serial adapters on Linux.
-  // 35ms was too long and allowed separate frames to merge into one.
-  return qMax(ms, 2) + 20;
+  // Minimum 2 ms base, plus 35 ms padding for robustness with USB adapters.
+  return qMax(ms, 2) + 35;
 }

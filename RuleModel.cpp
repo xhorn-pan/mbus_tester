@@ -33,6 +33,7 @@ QVariant RuleModel::data(const QModelIndex &index, int role) const
     case MatchDataRole:   return r.matchDataHex;
     case ReplyHexRole:    return r.replyHex;
     case DescriptionRole: return r.description;
+    case ActionRole:      return static_cast<int>(r.action);
     case EnabledRole:     return r.enabled;
     default:              return {};
     }
@@ -75,6 +76,10 @@ bool RuleModel::setData(const QModelIndex &index, const QVariant &value, int rol
         r.description = value.toString();
         changed = true;
         break;
+    case ActionRole:
+        r.action = static_cast<RuleAction>(value.toInt());
+        changed = true;
+        break;
     case EnabledRole:
         r.enabled = value.toBool();
         changed = true;
@@ -105,6 +110,7 @@ QHash<int, QByteArray> RuleModel::roleNames() const
         { MatchDataRole,   "matchData"   },
         { ReplyHexRole,    "replyHex"    },
         { DescriptionRole, "description" },
+        { ActionRole,      "action"      },
         { EnabledRole,     "enabled"     },
     };
 }
@@ -158,6 +164,7 @@ void RuleModel::setRuleField(int index, const QString &field, const QVariant &va
         { "matchData",   MatchDataRole   },
         { "replyHex",    ReplyHexRole    },
         { "description", DescriptionRole },
+        { "action",      ActionRole      },
         { "enabled",     EnabledRole     },
     };
     const int role = nameToRole.value(field, -1);
@@ -259,8 +266,11 @@ QByteArray RuleModel::buildReply(int ruleIndex, const QByteArray &request) const
     const QStringList tokens = r.replyHex.split(u' ', Qt::SkipEmptyParts);
     for (const QString &tok : tokens) {
         if (tok.compare(QLatin1String("$ADDR"), Qt::CaseInsensitive) == 0) {
-            if (!request.isEmpty())
+            if (!request.isEmpty()) {
                 reply.append(request[0]);
+            } else {
+                reply.append(static_cast<char>(r.slaveAddr != 0xFF ? r.slaveAddr : 0x01));
+            }
         } else if (tok.compare(QLatin1String("$ECHO"), Qt::CaseInsensitive) == 0) {
             // Echo request data bytes (strip first byte addr and last 2 CRC)
             if (request.size() > 3)
@@ -293,6 +303,7 @@ QJsonArray RuleModel::toJson() const
             { "matchData",   r.matchDataHex },
             { "replyHex",    r.replyHex     },
             { "description", r.description  },
+            { "action",      static_cast<int>(r.action) },
             { "enabled",     r.enabled      },
         });
     }
@@ -312,6 +323,7 @@ void RuleModel::fromJson(const QJsonArray &arr)
         r.matchDataHex= obj["matchData"].toString();
         r.replyHex    = obj["replyHex"].toString();
         r.description = obj["description"].toString();
+        r.action      = static_cast<RuleAction>(obj["action"].toInt(0));
         r.enabled     = obj["enabled"].toBool(true);
         m_rules.append(r);
     }

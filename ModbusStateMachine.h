@@ -28,7 +28,7 @@ public:
 
 signals:
     void stateNameChanged(const QString &name);
-    void ruleMatched(int ruleIndex, const QString &description, const QByteArray &frame);
+    void ruleMatched(int ruleIndex, const QString &description, const QByteArray &frame, int action);
     void noRuleMatched(const QByteArray &frame);
     void replySent(const QByteArray &reply);
 

@@ -17,13 +17,7 @@ ModbusController::ModbusController(QObject *parent)
     connect(m_serial, &ModbusSerial::frameReceived, this, [this](const QByteArray &f) {
         ++m_rxCount;
         emit rxCountChanged();
-        appendLog(QStringLiteral("RX [%1 bytes]: %2")
-                  .arg(f.size())
-                  .arg(QString::fromLatin1(f.toHex(u' ').toUpper())));
-        QString decode = decodeFrame(f, false);
-        if (!decode.isEmpty()) appendLog(QStringLiteral("  ↳ REQ: %1").arg(decode));
-
-        // Let the state machine process after we've logged the frame
+        // Machine now processes synchronously; logging is handled in signals below
         m_sm->onFrameReceived(f);
     });
 
@@ -35,15 +29,19 @@ ModbusController::ModbusController(QObject *parent)
                   .arg(QString::fromLatin1(f.toHex(u' ').toUpper())));
         QString decode = decodeFrame(f, true);
         if (!decode.isEmpty()) appendLog(QStringLiteral("  ↳ RESP: %1").arg(decode));
+        // Manual sends reset repetition filter
+        m_lastRxFrame.clear();
+        m_repeatCount = 0;
     });
 
     connect(m_serial, &ModbusSerial::frameError, this, [this](const QString &msg) {
         appendLog(QStringLiteral("ERR: ") + msg);
+        m_lastRxFrame.clear();
+        m_repeatCount = 0;
     });
 
     connect(m_serial, &ModbusSerial::portError, this, [this](const QString &msg) {
         appendLog(QStringLiteral("PORT ERR: ") + msg);
-        // Auto-disconnect on hard port error
         if (m_connected) {
             m_sm->stop();
             m_serial->close();
@@ -59,15 +57,47 @@ ModbusController::ModbusController(QObject *parent)
     });
 
     connect(m_sm, &ModbusStateMachine::ruleMatched,
-            this, [this](int idx, const QString &desc, const QByteArray &f) {
+            this, [this](int idx, const QString &desc, const QByteArray &f, int action) {
+        if (action == 1 /* Ignore */) {
+            if (f == m_lastRxFrame && !m_logLines.isEmpty() && m_logLines.last().contains(u"IGNORED")) {
+                m_repeatCount++;
+                const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+                m_logLines.last() = QStringLiteral("[%1]   ↳ [IGNORED] %2 (x%3)")
+                                    .arg(ts, decodeFrame(f, false)).arg(m_repeatCount);
+                emit logLinesChanged();
+                return;
+            }
+            m_lastRxFrame = f;
+            m_repeatCount = 1;
+            appendLog(QStringLiteral("  ↳ [IGNORED] %1").arg(decodeFrame(f, false)));
+            return;
+        }
+
+        // Action == Reply (or default)
+        m_lastRxFrame = f;
+        m_repeatCount = 0;
+
+        appendLog(QStringLiteral("RX [%1 bytes]: %2")
+                  .arg(f.size())
+                  .arg(QString::fromLatin1(f.toHex(u' ').toUpper())));
+        QString reqDec = decodeFrame(f, false);
+        if (!reqDec.isEmpty()) appendLog(QStringLiteral("  ↳ REQ: %1").arg(reqDec));
+
         QString msg = QStringLiteral("  ↳ Rule #%1 matched: %2").arg(idx + 1).arg(desc);
-        QString decode = decodeFrame(f, false);
-        if (!decode.isEmpty()) msg += QStringLiteral(" [%1]").arg(decode);
         appendLog(msg);
     });
 
     connect(m_sm, &ModbusStateMachine::noRuleMatched,
             this, [this](const QByteArray &f) {
+        m_lastRxFrame = f;
+        m_repeatCount = 0;
+
+        appendLog(QStringLiteral("RX [%1 bytes]: %2")
+                  .arg(f.size())
+                  .arg(QString::fromLatin1(f.toHex(u' ').toUpper())));
+        QString reqDec = decodeFrame(f, false);
+        if (!reqDec.isEmpty()) appendLog(QStringLiteral("  ↳ REQ: %1").arg(reqDec));
+
         QString msg = QStringLiteral("  ↳ No match for: addr=0x%1 fc=0x%2")
                       .arg(static_cast<quint8>(f[0]), 2, 16, QLatin1Char('0'))
                       .arg(static_cast<quint8>(f[1]), 2, 16, QLatin1Char('0'));
@@ -133,6 +163,15 @@ void ModbusController::disconnectPort()
     m_connected = false;
     emit connectedChanged();
     appendLog(QStringLiteral("Disconnected"));
+}
+
+void ModbusController::sendRuleManual(int ruleIdx)
+{
+    if (!m_connected) return;
+    QByteArray frame = m_ruleModel->buildReply(ruleIdx, {});
+    if (!frame.isEmpty()) {
+        m_serial->sendFrame(frame);
+    }
 }
 
 void ModbusController::clearLog()

@@ -377,13 +377,15 @@ ApplicationWindow {
                                 { hdr: "FC",      w: 50   },
                                 { hdr: "Reg",     w: 60   },
                                 { hdr: "Qty",     w: 60   },
-                                { hdr: "Match Data", w: 100 },
+                                { hdr: "Send",    w: 30   },
+                                { hdr: "Match Data", w: -1 },
+                                { hdr: "Act",     w: 70   },
                                 { hdr: "Reply (hex / $ADDR $ECHO)", w: -1 },
-                                { hdr: "Description", w: 80 },
+                                { hdr: "Description", w: 70 },
                             ]
                             delegate: Text {
                                 required property var modelData
-                                width:  modelData.w > 0 ? modelData.w : (parent.width - 30 - 50 - 50 - 60 - 60 - 100 - 100 - 80 - 8)
+                                width:  modelData.w > 0 ? modelData.w : (parent.width - 30 - 50 - 50 - 60 - 60 - 30 - 70 - 70 - 8) / 2
                                 height: 20
                                 text:   modelData.hdr
                                 color:  root.textMut
@@ -413,6 +415,7 @@ ApplicationWindow {
                         required property int   regAddr
                         required property int   regQty
                         required property string matchData
+                        required property int   action
                         required property string replyHex
                         required property string description
 
@@ -457,7 +460,7 @@ ApplicationWindow {
                             // Addr field
                             TextField {
                                 width: 50; height: parent.height
-                                text: ruleRow.slaveAddr.toString(16).toUpperCase().padStart(2,'0')
+                                text: ruleRow.slaveAddr === 0xFF ? "FF" : ruleRow.slaveAddr.toString(16).toUpperCase().padStart(2,'0')
                                 color: root.textPrim
                                 font.family: "Monospace"; font.pixelSize: 13
                                 background: Rectangle { color: "transparent" }
@@ -471,7 +474,7 @@ ApplicationWindow {
                             // FC field
                             TextField {
                                 width: 50; height: parent.height
-                                text: ruleRow.funcCode.toString(16).toUpperCase().padStart(2,'0')
+                                text: ruleRow.funcCode === 0xFF ? "FF" : ruleRow.funcCode.toString(16).toUpperCase().padStart(2,'0')
                                 color: root.textPrim
                                 font.family: "Monospace"; font.pixelSize: 13
                                 background: Rectangle { color: "transparent" }
@@ -485,7 +488,7 @@ ApplicationWindow {
                             // Reg field
                             TextField {
                                 width: 60; height: parent.height
-                                text: ruleRow.regAddr.toString(16).toUpperCase().padStart(4,'0')
+                                text: ruleRow.regAddr === 0xFFFF ? "FFFF" : ruleRow.regAddr.toString(16).toUpperCase().padStart(4,'0')
                                 color: root.textPrim
                                 font.family: "Monospace"; font.pixelSize: 13
                                 background: Rectangle { color: "transparent" }
@@ -510,32 +513,66 @@ ApplicationWindow {
                                 }
                             }
 
+                            // Manual Send button
+                            Button {
+                                width: 30; height: parent.height - 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "▶"
+                                font.pixelSize: 10
+                                flat: true
+                                enabled: controller.connected
+                                onClicked: controller.sendRuleManual(ruleRow.index)
+                                background: Rectangle { color: "transparent" }
+                                palette.buttonText: parent.enabled ? root.ok : root.textMut
+                            }
+
                             // Match Data field
                             TextField {
-                                width: 100; height: parent.height
+                                width: (parent.width - 420 - 8) / 2
+                                height: parent.height
                                 text: ruleRow.matchData
                                 color: "#f1fa8c"
                                 font.family: "Monospace"; font.pixelSize: 13
                                 background: Rectangle { color: "transparent" }
-                                placeholderText: "(hex data)"
+                                placeholderText: "(hex)"
                                 onEditingFinished: controller.ruleModel.setRuleField(ruleRow.index, "matchData", text)
+                            }
+
+                            // Rule Action
+                            ComboBox {
+                                width: 70; height: parent.height - 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                model: ["Reply", "Ignore"]
+                                currentIndex: ruleRow.action
+                                onActivated: (idx) => controller.ruleModel.setRuleField(ruleRow.index, "action", idx)
+                                flat: true
+                                contentItem: Text {
+                                    text: parent.displayText
+                                    font.pixelSize: 11
+                                    color: parent.currentIndex === 1 ? root.border : root.ok
+                                    verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                                background: Rectangle { color: "transparent" }
                             }
 
                             // Reply hex
                             TextField {
-                                width: parent.width - 30 - 50 - 50 - 60 - 60 - 100 - 100 - 80 - 8
+                                width: (parent.width - 420 - 8) / 2
                                 height: parent.height
                                 text: ruleRow.replyHex
-                                color: root.ok
+                                color: ruleRow.action === 1 ? root.textMut : root.ok
+                                opacity: ruleRow.action === 1 ? 0.3 : 1.0
+                                enabled: ruleRow.action === 0
                                 font.family: "Monospace"; font.pixelSize: 13
                                 background: Rectangle { color: "transparent" }
-                                placeholderText: "$ADDR $ECHO"
+                                placeholderText: ruleRow.action === 1 ? "—" : "$ADDR $ECHO"
                                 onEditingFinished: controller.ruleModel.setRuleField(ruleRow.index, "replyHex", text)
                             }
 
                             // Description
                             TextField {
-                                width: 80; height: parent.height
+                                width: 70; height: parent.height
                                 text: ruleRow.description
                                 color: root.textMut
                                 font.pixelSize: 12

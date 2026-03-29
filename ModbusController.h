@@ -39,6 +39,7 @@ public:
     Q_INVOKABLE void connectPort(const QString &portName, int baudRate);
     Q_INVOKABLE void disconnectPort();
     Q_INVOKABLE void clearLog();
+    Q_INVOKABLE void sendRuleManual(int ruleIdx);
     Q_INVOKABLE void copyLogToClipboard();
     Q_INVOKABLE void saveRules(const QString &path);
     Q_INVOKABLE void loadRules(const QString &path);
@@ -66,5 +67,7 @@ private:
     int          m_rxCount   = 0;
     int          m_txCount   = 0;
 
-    static constexpr int kMaxLogLines = 500;
+    QByteArray  m_lastRxFrame;
+    int         m_repeatCount = 0;
+    static const int kMaxLogLines = 200;
 };

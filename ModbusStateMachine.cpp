@@ -49,7 +49,12 @@ void ModbusStateMachine::processFrame(const QByteArray &frame)
     }
 
     const MbRule &rule = m_rules->rules().at(ruleIdx);
-    emit ruleMatched(ruleIdx, rule.description, frame);
+    emit ruleMatched(ruleIdx, rule.description, frame, static_cast<int>(rule.action));
+
+    if (rule.action == RuleAction::Ignore) {
+        setStateName(QStringLiteral("Idle"));
+        return;
+    }
 
     // Build and send reply
     setStateName(QStringLiteral("Sending"));

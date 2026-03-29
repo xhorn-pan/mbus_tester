@@ -14,6 +14,11 @@
 //   Supported placeholders:
 //     $ADDR  – replaced with the incoming slave address byte
 //     $ECHO  – replaced with all data bytes from the request (bytes 1..N-2)
+enum class RuleAction {
+    Reply,
+    Ignore
+};
+
 struct MbRule {
     quint8  slaveAddr   = 0xFF;   // 0xFF = wildcard
     quint8  funcCode    = 0xFF;   // 0xFF = wildcard
@@ -22,6 +27,7 @@ struct MbRule {
     QString matchDataHex;         // hex to match in data payload (empty = any)
     QString replyHex;             // e.g. "01 03 02 00 64"
     QString description;
+    RuleAction action   = RuleAction::Reply;
     bool    enabled     = true;
 };
 
@@ -37,6 +43,7 @@ public:
         MatchDataRole,
         ReplyHexRole,
         DescriptionRole,
+        ActionRole,
         EnabledRole
     };
     Q_ENUM(Roles)
