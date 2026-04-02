@@ -6,7 +6,8 @@
 #include <QStringList>
 
 // ModbusSerial: thin QSerialPort wrapper that handles RTU framing.
-// Uses a 3.5-character inter-frame silence gap timer to detect end-of-frame.
+// Uses an intelligent scanning buffer to extract valid Modbus frames from bursts.
+// Replaces the strict dependence on inter-frame silence for concatenated packets.
 // Validates CRC-16/ARC before emitting frameReceived().
 // Appends CRC-16/ARC before writing on sendFrame().
 class ModbusSerial : public QObject
@@ -42,6 +43,7 @@ private slots:
     void onSerialError(QSerialPort::SerialPortError error);
 
 private:
+    void processBuffer();
     QSerialPort *m_port      = nullptr;
     QTimer      *m_ifTimer   = nullptr; // inter-frame gap timer
     QByteArray   m_rxBuf;               // accumulation buffer

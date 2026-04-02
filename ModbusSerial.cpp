@@ -107,25 +107,57 @@ bool ModbusSerial::checkCrc(const QByteArray &frame) {
 
 void ModbusSerial::onReadyRead() {
   m_rxBuf.append(m_port->readAll());
-  // Restart the inter-frame timer on every byte received
+  
+  // Try to extract any complete frames immediately (lowers latency)
+  processBuffer();
+  
+  // Restart the inter-frame timer to handle silence or packet completion
   m_ifTimer->start();
 }
 
 void ModbusSerial::onInterFrameTimeout() {
-  // No more bytes arrived within the inter-frame gap — the frame is complete
+  // Try one last extraction in case a frame was missing its final bytes
+  processBuffer();
+
   if (m_rxBuf.isEmpty())
     return;
 
-  QByteArray frame = m_rxBuf;
+  // If there is still data, it's noise or a corrupted frame
+  emit frameError(
+      tr("CRC error (unrecognized data): %1").arg(QString::fromLatin1(m_rxBuf.toHex(' '))));
   m_rxBuf.clear();
+}
 
-  if (!checkCrc(frame)) {
-    emit frameError(
-        tr("CRC error: %1").arg(QString::fromLatin1(frame.toHex(' '))));
-    return;
+void ModbusSerial::processBuffer() {
+  // Scan for valid Modbus RTU frames in the buffer
+  while (m_rxBuf.size() >= 4) {
+    bool found = false;
+
+    // Search for a starting byte that could be a valid Addr + FC
+    for (int i = 0; i <= m_rxBuf.size() - 4; ++i) {
+      quint8 addr = static_cast<quint8>(m_rxBuf[i]);
+      quint8 fc   = static_cast<quint8>(m_rxBuf[i + 1]);
+      
+      // Filter obviously invalid headers (Modbus addr 1-255, FC 1-127)
+      // Broadcast is allowed (0).
+      if (fc == 0 || fc > 127) continue;
+
+      // Brute-force scan lengths from min(4) to max(260)
+      int maxLen = qMin(m_rxBuf.size() - i, 260);
+      for (int len = 4; len <= maxLen; ++len) {
+        if (checkCrc(m_rxBuf.mid(i, len))) {
+          QByteArray frame = m_rxBuf.mid(i, len);
+          m_rxBuf.remove(0, i + len); // consume everything until end of frame
+          emit frameReceived(frame);
+          found = true;
+          break;
+        }
+      }
+      if (found) break; 
+    }
+
+    if (!found) break; // no (more) complete frames in current buffer
   }
-
-  emit frameReceived(frame);
 }
 
 void ModbusSerial::onSerialError(QSerialPort::SerialPortError error) {
