@@ -38,7 +38,9 @@ bool ModbusSerial::open(const QString &portName, int baudRate) {
   }
 
   m_rxBuf.clear();
-  m_ifTimer->setInterval(interFrameMs(baudRate));
+  m_timeoutRetries = 0;
+  m_ifTimeoutMs = interFrameMs(baudRate);
+  m_ifTimer->setInterval(m_ifTimeoutMs);
   return true;
 }
 
@@ -47,6 +49,7 @@ void ModbusSerial::close() {
   if (m_port->isOpen())
     m_port->close();
   m_rxBuf.clear();
+  m_timeoutRetries = 0;
 }
 
 bool ModbusSerial::isOpen() const { return m_port->isOpen(); }
@@ -102,30 +105,84 @@ bool ModbusSerial::checkCrc(const QByteArray &frame) {
 }
 
 // ---------------------------------------------------------------------------
+// Expected frame length from header bytes (returns 0 = unknown/need more data)
+// ---------------------------------------------------------------------------
+
+int ModbusSerial::expectedFrameLen(const QByteArray &buf) {
+  // Need at least addr + FC to predict
+  if (buf.size() < 2) return 0;
+
+  quint8 fc = static_cast<quint8>(buf[1]);
+
+  // Request frames (master → slave): fixed structure
+  switch (fc) {
+  case 1: case 2: case 3: case 4: // Read Coils/Discrete/Holding/Input
+  case 5: case 6:                 // Write Single Coil/Register
+    return 8; // addr(1) + fc(1) + reg(2) + qty|val(2) + crc(2)
+
+  case 15: case 16: // Write Multiple Coils/Registers
+    if (buf.size() >= 7) {
+      quint8 byteCount = static_cast<quint8>(buf[6]);
+      return 7 + byteCount + 2; // header(7) + data + crc(2)
+    }
+    return 0; // need more data
+
+  default:
+    break;
+  }
+
+  // Response frames with byte-count at position [2]
+  if (fc <= 4 || (fc >= 0x80)) {
+    if (buf.size() >= 3) {
+      quint8 byteCount = static_cast<quint8>(buf[2]);
+      return 3 + byteCount + 2; // addr(1) + fc(1) + count(1) + data + crc(2)
+    }
+    return 0;
+  }
+
+  return 0; // can't predict
+}
+
+// ---------------------------------------------------------------------------
 // Private slots
 // ---------------------------------------------------------------------------
 
 void ModbusSerial::onReadyRead() {
   m_rxBuf.append(m_port->readAll());
+  m_timeoutRetries = 0; // fresh data arrived, reset retry counter
   
   // Try to extract any complete frames immediately (lowers latency)
   processBuffer();
   
-  // Restart the inter-frame timer to handle silence or packet completion
-  m_ifTimer->start();
+  // Restart the inter-frame timer
+  m_ifTimer->start(m_ifTimeoutMs);
 }
 
 void ModbusSerial::onInterFrameTimeout() {
-  // Try one last extraction in case a frame was missing its final bytes
+  // Try one last extraction in case a frame was completed
   processBuffer();
 
   if (m_rxBuf.isEmpty())
     return;
 
-  // If there is still data, it's noise or a corrupted frame
+  // If we have a partial buffer that looks like it could become a valid frame,
+  // give it more time before discarding. USB-serial adapters can inject
+  // significant gaps (10-50ms) within a single Modbus frame.
+  int expected = expectedFrameLen(m_rxBuf);
+  bool looksIncomplete = (expected > 0 && m_rxBuf.size() < expected)
+                       || (expected == 0 && m_rxBuf.size() < 4);
+
+  if (looksIncomplete && m_timeoutRetries < kMaxTimeoutRetries) {
+    ++m_timeoutRetries;
+    m_ifTimer->start(m_ifTimeoutMs); // wait one more interval
+    return;
+  }
+
+  // Truly stale data — report and discard
   emit frameError(
       tr("CRC error (unrecognized data): %1").arg(QString::fromLatin1(m_rxBuf.toHex(' '))));
   m_rxBuf.clear();
+  m_timeoutRetries = 0;
 }
 
 void ModbusSerial::processBuffer() {
@@ -133,21 +190,29 @@ void ModbusSerial::processBuffer() {
   while (m_rxBuf.size() >= 4) {
     bool found = false;
 
-    // Search for a starting byte that could be a valid Addr + FC
-    for (int i = 0; i <= m_rxBuf.size() - 4; ++i) {
-      quint8 addr = static_cast<quint8>(m_rxBuf[i]);
-      quint8 fc   = static_cast<quint8>(m_rxBuf[i + 1]);
-      
-      // Filter obviously invalid headers (Modbus addr 1-255, FC 1-127)
-      // Broadcast is allowed (0).
-      if (fc == 0 || fc > 127) continue;
+    // Try expected-length match first (fast path)
+    int expected = expectedFrameLen(m_rxBuf);
+    if (expected > 0 && m_rxBuf.size() >= expected) {
+      if (checkCrc(m_rxBuf.left(expected))) {
+        QByteArray frame = m_rxBuf.left(expected);
+        m_rxBuf.remove(0, expected);
+        emit frameReceived(frame);
+        continue; // check for more
+      }
+    }
 
-      // Brute-force scan lengths from min(4) to max(260)
+    // Fallback: brute-force scan for any offset + length with valid CRC
+    for (int i = 0; i <= m_rxBuf.size() - 4; ++i) {
+      quint8 fc = static_cast<quint8>(m_rxBuf[i + 1]);
+      
+      // Filter obviously invalid FC (Modbus FC 1-127, plus exception 0x80+)
+      if (fc == 0) continue;
+
       int maxLen = qMin(m_rxBuf.size() - i, 260);
       for (int len = 4; len <= maxLen; ++len) {
         if (checkCrc(m_rxBuf.mid(i, len))) {
           QByteArray frame = m_rxBuf.mid(i, len);
-          m_rxBuf.remove(0, i + len); // consume everything until end of frame
+          m_rxBuf.remove(0, i + len); // consume everything up to end of frame
           emit frameReceived(frame);
           found = true;
           break;

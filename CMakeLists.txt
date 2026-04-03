@@ -6,21 +6,16 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick SerialPort StateMachine)
+find_package(Qt6 REQUIRED COMPONENTS Widgets SerialPort StateMachine)
 
 qt_add_executable(appmbus_tester
     main.cpp
+    Lang.h
     ModbusSerial.h      ModbusSerial.cpp
     RuleModel.h         RuleModel.cpp
     ModbusStateMachine.h ModbusStateMachine.cpp
     ModbusController.h  ModbusController.cpp
-)
-
-qt_add_qml_module(appmbus_tester
-    URI mbus_tester
-    VERSION 1.0
-    QML_FILES
-        Main.qml
+    MainWindow.h       MainWindow.cpp
 )
 
 set_target_properties(appmbus_tester PROPERTIES
@@ -32,7 +27,7 @@ set_target_properties(appmbus_tester PROPERTIES
 
 target_link_libraries(appmbus_tester
     PRIVATE
-        Qt6::Quick
+        Qt6::Widgets
         Qt6::SerialPort
         Qt6::StateMachine
 )

@@ -44,9 +44,15 @@ private slots:
 
 private:
     void processBuffer();
+    static int expectedFrameLen(const QByteArray &buf);
+
     QSerialPort *m_port      = nullptr;
     QTimer      *m_ifTimer   = nullptr; // inter-frame gap timer
     QByteArray   m_rxBuf;               // accumulation buffer
+    int          m_ifTimeoutMs = 37;    // cached inter-frame interval
+    int          m_timeoutRetries = 0;  // how many extra waits we've given
+
+    static constexpr int kMaxTimeoutRetries = 5; // max extra waits before discarding
 
     // Recalculate the inter-frame gap (3.5 chars) in ms given the baud rate.
     int interFrameMs(int baud) const;

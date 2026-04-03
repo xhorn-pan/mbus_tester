@@ -1,6 +1,7 @@
 #include "ModbusStateMachine.h"
 #include "ModbusSerial.h"
 #include "RuleModel.h"
+#include "Lang.h"
 #include <QDebug>
 
 ModbusStateMachine::ModbusStateMachine(ModbusSerial *serial,
@@ -13,13 +14,13 @@ ModbusStateMachine::ModbusStateMachine(ModbusSerial *serial,
 void ModbusStateMachine::start()
 {
     m_active = true;
-    setStateName(QStringLiteral("Idle"));
+    setStateName(Lang::instance().stIdle());
 }
 
 void ModbusStateMachine::stop()
 {
     m_active = false;
-    setStateName(QStringLiteral("Stopped"));
+    setStateName(Lang::instance().stStopped());
 }
 
 void ModbusStateMachine::onFrameReceived(const QByteArray &frame)
@@ -30,12 +31,14 @@ void ModbusStateMachine::onFrameReceived(const QByteArray &frame)
 
 void ModbusStateMachine::processFrame(const QByteArray &frame)
 {
+    auto &L = Lang::instance();
+
     if (frame.size() < 4) {
         qWarning() << "StateMachine: frame too short";
         return;
     }
 
-    setStateName(QStringLiteral("Matching"));
+    setStateName(L.stMatching());
 
     const quint8 slaveAddr = static_cast<quint8>(frame[0]);
     const quint8 funcCode  = static_cast<quint8>(frame[1]);
@@ -44,7 +47,7 @@ void ModbusStateMachine::processFrame(const QByteArray &frame)
 
     if (ruleIdx < 0) {
         emit noRuleMatched(frame);
-        setStateName(QStringLiteral("Idle"));
+        setStateName(L.stIdle());
         return;
     }
 
@@ -52,19 +55,19 @@ void ModbusStateMachine::processFrame(const QByteArray &frame)
     emit ruleMatched(ruleIdx, rule.description, frame, static_cast<int>(rule.action));
 
     if (rule.action == RuleAction::Ignore) {
-        setStateName(QStringLiteral("Idle"));
+        setStateName(L.stIdle());
         return;
     }
 
     // Build and send reply
-    setStateName(QStringLiteral("Sending"));
+    setStateName(L.stSending());
     const QByteArray reply = m_rules->buildReply(ruleIdx, frame);
     if (!reply.isEmpty()) {
         m_serial->sendFrame(reply);
         emit replySent(reply);
     }
 
-    setStateName(QStringLiteral("Idle"));
+    setStateName(L.stIdle());
 }
 
 void ModbusStateMachine::setStateName(const QString &name)

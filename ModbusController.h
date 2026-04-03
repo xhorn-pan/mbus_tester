@@ -51,6 +51,8 @@ signals:
     void logLinesChanged();
     void rxCountChanged();
     void txCountChanged();
+    void newLine(const QString &line);
+    void lastLineUpdated(const QString &line);
 
 private:
     void appendLog(const QString &line);

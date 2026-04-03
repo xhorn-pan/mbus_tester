@@ -1,5 +1,5 @@
 #pragma once
-#include <QAbstractListModel>
+#include <QAbstractTableModel>
 #include <QByteArray>
 #include <QString>
 #include <QList>
@@ -31,10 +31,23 @@ struct MbRule {
     bool    enabled     = true;
 };
 
-class RuleModel : public QAbstractListModel
+class RuleModel : public QAbstractTableModel
 {
     Q_OBJECT
 public:
+    enum Columns {
+        ColEnabled = 0,
+        ColSlaveAddr,
+        ColFuncCode,
+        ColRegAddr,
+        ColRegQty,
+        ColMatchData,
+        ColAction,
+        ColReplyHex,
+        ColDescription,
+        ColumnCount
+    };
+
     enum Roles {
         SlaveAddrRole = Qt::UserRole + 1,
         FuncCodeRole,
@@ -50,10 +63,12 @@ public:
 
     explicit RuleModel(QObject *parent = nullptr);
 
-    // QAbstractListModel interface
+    // QAbstractTableModel interface
     int      rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    int      columnCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     bool     setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
     Qt::ItemFlags flags(const QModelIndex &index) const override;
     QHash<int, QByteArray> roleNames() const override;
 
@@ -78,6 +93,9 @@ public:
 
     // Build the reply frame from a rule index and the original request
     QByteArray buildReply(int ruleIndex, const QByteArray &request) const;
+
+    // Notify views that header text changed (language switch)
+    void retranslate();
 
 private:
     QList<MbRule> m_rules;
