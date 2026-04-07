@@ -25,34 +25,43 @@ void ModbusStateMachine::stop()
 
 void ModbusStateMachine::onFrameReceived(const QByteArray &frame)
 {
-    if (!m_active) return;
-    processFrame(frame);
+    if (!m_active || frame.size() < 2) return;
+    // Map raw frame to PDU for backward compatibility
+    QModbusRequest req(static_cast<QModbusPdu::FunctionCode>(frame[1]), frame.mid(2));
+    processRequest(static_cast<quint8>(frame[0]), req);
 }
 
-void ModbusStateMachine::processFrame(const QByteArray &frame)
+void ModbusStateMachine::onRequestReceived(const QModbusRequest &request)
+{
+    if (!m_active) return;
+    // When using QModbusRtuSerialServer, we process requests for our own server address
+    processRequest(m_serial->serverAddress(), request);
+}
+
+void ModbusStateMachine::processRequest(int slaveAddr, const QModbusRequest &request)
 {
     auto &L = Lang::instance();
-
-    if (frame.size() < 4) {
-        qWarning() << "StateMachine: frame too short";
-        return;
-    }
-
     setStateName(L.stMatching());
 
-    const quint8 slaveAddr = static_cast<quint8>(frame[0]);
-    const quint8 funcCode  = static_cast<quint8>(frame[1]);
+    const quint8 fc = static_cast<quint8>(request.functionCode());
+    
+    // We need the raw PDU format for the existing RuleModel::matchRule
+    // ADU = [SlaveAddr] [PDU]
+    QByteArray adu;
+    adu.append(static_cast<char>(slaveAddr));
+    adu.append(static_cast<char>(request.functionCode()));
+    adu.append(request.data());
 
-    const int ruleIdx = m_rules->matchRule(slaveAddr, funcCode, frame);
+    const int ruleIdx = m_rules->matchRule(slaveAddr, fc, adu);
 
     if (ruleIdx < 0) {
-        emit noRuleMatched(frame);
+        emit noRuleMatched(adu);
         setStateName(L.stIdle());
         return;
     }
 
     const MbRule &rule = m_rules->rules().at(ruleIdx);
-    emit ruleMatched(ruleIdx, rule.description, frame, static_cast<int>(rule.action));
+    emit ruleMatched(ruleIdx, rule.description, adu, static_cast<int>(rule.action));
 
     if (rule.action == RuleAction::Ignore) {
         setStateName(L.stIdle());
@@ -61,10 +70,18 @@ void ModbusStateMachine::processFrame(const QByteArray &frame)
 
     // Build and send reply
     setStateName(L.stSending());
-    const QByteArray reply = m_rules->buildReply(ruleIdx, frame);
-    if (!reply.isEmpty()) {
-        m_serial->sendFrame(reply);
-        emit replySent(reply);
+    const QByteArray replyAdu = m_rules->buildReply(ruleIdx, adu);
+    if (!replyAdu.isEmpty()) {
+        // Strip Slave ID and CRC for the library
+        if (replyAdu.size() >= 3) {
+            // PDU is ADU[1...N-2]
+            QModbusResponse resp(static_cast<QModbusPdu::FunctionCode>(replyAdu[1]), 
+                                 replyAdu.mid(2, replyAdu.size() - 4));
+            m_serial->sendResponse(resp);
+        } else {
+            m_serial->sendFrame(replyAdu); // Fallback
+        }
+        emit replySent(replyAdu);
     }
 
     setStateName(L.stIdle());

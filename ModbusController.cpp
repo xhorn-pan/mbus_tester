@@ -17,10 +17,14 @@ ModbusController::ModbusController(QObject *parent)
     auto &L = Lang::instance();
 
     // ── Serial events → log ────────────────────────────────────────────────
-    connect(m_serial, &ModbusSerial::frameReceived, this, [this](const QByteArray &f) {
+    connect(m_serial, &ModbusSerial::requestReceived, this, [this](const QModbusRequest &req) {
         ++m_rxCount;
         emit rxCountChanged();
-        m_sm->onFrameReceived(f);
+        m_sm->onRequestReceived(req);
+    });
+
+    connect(m_serial, &ModbusSerial::frameReceived, this, [this](const QByteArray &f) {
+        // This is now legacy/unused but kept for internal logic if needed
     });
 
     connect(m_serial, &ModbusSerial::frameSent, this, [this](const QByteArray &f) {
@@ -34,7 +38,7 @@ ModbusController::ModbusController(QObject *parent)
         m_repeatCount = 0;
     });
 
-    connect(m_serial, &ModbusSerial::frameError, this, [this](const QString &msg) {
+    connect(m_serial, &ModbusSerial::errorOccurred, this, [this](const QString &msg) {
         appendLog(Lang::instance().logErr() + msg);
         m_lastRxFrame.clear();
         m_repeatCount = 0;
@@ -141,6 +145,7 @@ void ModbusController::connectPort(const QString &portName, int baudRate)
     QString fullName = portName.startsWith(QLatin1String("/dev/")) ?
                            portName : (QLatin1String("/dev/") + portName);
 
+    m_serial->setServerAddress(1);
     if (!m_serial->open(fullName, baudRate)) {
         return;
     }

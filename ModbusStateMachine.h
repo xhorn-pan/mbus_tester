@@ -2,12 +2,13 @@
 #include <QObject>
 #include <QString>
 #include <QByteArray>
+#include <QModbusRequest>
 
 class ModbusSerial;
 class RuleModel;
 
 // ModbusStateMachine handles the logic of matching rules and sending replies.
-// It is used as a simple state tracker to update the UI "State" label.
+// Now updated to work with QModbusRequest from the SerialBus library.
 class ModbusStateMachine : public QObject
 {
     Q_OBJECT
@@ -23,7 +24,10 @@ public:
 
     QString stateName() const { return m_stateName; }
 
-    // Synchronously process an incoming frame and emit matching signals.
+    // Process an incoming Modbus request from the library
+    void onRequestReceived(const QModbusRequest &request);
+
+    // Legacy support (optional, can be removed if all callers are updated)
     void onFrameReceived(const QByteArray &frame);
 
 signals:
@@ -33,7 +37,7 @@ signals:
     void replySent(const QByteArray &reply);
 
 private:
-    void processFrame(const QByteArray &frame);
+    void processRequest(int slaveAddr, const QModbusRequest &request);
     void setStateName(const QString &name);
 
     ModbusSerial   *m_serial;
