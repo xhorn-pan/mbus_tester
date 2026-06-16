@@ -72,14 +72,16 @@ void ModbusStateMachine::processRequest(int slaveAddr, const QModbusRequest &req
     setStateName(L.stSending());
     const QByteArray replyAdu = m_rules->buildReply(ruleIdx, adu);
     if (!replyAdu.isEmpty()) {
-        // Strip Slave ID and CRC for the library
-        if (replyAdu.size() >= 3) {
-            // PDU is ADU[1...N-2]
+        // Build the response PDU from the ADU-like reply
+        // ADU Layout: [SlaveID] [FunctionCode] [Data...]
+        if (replyAdu.size() >= 2) {
+            // Function code is at index 1, data starts at index 2
             QModbusResponse resp(static_cast<QModbusPdu::FunctionCode>(replyAdu[1]), 
-                                 replyAdu.mid(2, replyAdu.size() - 4));
+                                 replyAdu.mid(2));
             m_serial->sendResponse(resp);
         } else {
-            m_serial->sendFrame(replyAdu); // Fallback
+            // Frame is too short to be a valid PDU, send as raw frame
+            m_serial->sendFrame(replyAdu);
         }
         emit replySent(replyAdu);
     }

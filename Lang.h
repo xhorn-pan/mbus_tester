@@ -43,6 +43,7 @@ public:
     QString frameLog()      const { return cn(QStringLiteral("报文日志"),  QStringLiteral("Frame Log")); }
     QString copy()          const { return cn(QStringLiteral("复制"),      QStringLiteral("Copy")); }
     QString clear()         const { return cn(QStringLiteral("清空"),      QStringLiteral("Clear")); }
+    QString logToFile()     const { return cn(QStringLiteral("保存日志"),  QStringLiteral("Log to File")); }
 
     // ─── Rule panel ──────────────────────────────────────────────────
     QString responseRules() const { return cn(QStringLiteral("应答规则"),  QStringLiteral("Response Rules")); }

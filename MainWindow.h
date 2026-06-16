@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #include <QComboBox>
 #include <QPushButton>
+#include <QCheckBox>
 #include <QPlainTextEdit>
 #include <QTableView>
 #include <QLabel>
@@ -62,4 +63,5 @@ private:
     QPushButton *m_loadBtn;
     QPushButton *m_copyBtn;
     QPushButton *m_clearBtn;
+    QCheckBox   *m_fileLogCheck;
 };

@@ -121,6 +121,12 @@ void MainWindow::setupUi()
     m_logTitle = new QLabel(L.frameLog());
     logHeader->addWidget(m_logTitle);
     logHeader->addStretch();
+    
+    m_fileLogCheck = new QCheckBox(L.logToFile());
+    connect(m_fileLogCheck, &QCheckBox::toggled, m_controller, &ModbusController::setFileLoggingEnabled);
+    logHeader->addWidget(m_fileLogCheck);
+    logHeader->addSpacing(10);
+
     m_copyBtn = new QPushButton(L.copy());
     connect(m_copyBtn, &QPushButton::clicked, m_controller, &ModbusController::copyLogToClipboard);
     logHeader->addWidget(m_copyBtn);
@@ -269,6 +275,7 @@ void MainWindow::retranslateUi()
 
     // Log panel
     m_logTitle->setText(L.frameLog());
+    m_fileLogCheck->setText(L.logToFile());
     m_copyBtn->setText(L.copy());
     m_clearBtn->setText(L.clear());
 

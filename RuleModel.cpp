@@ -353,6 +353,9 @@ QByteArray RuleModel::buildReply(int ruleIndex, const QByteArray &request) const
             // Echo request data bytes (strip first byte addr and last 2 CRC)
             if (request.size() > 3)
                 reply.append(request.mid(1, request.size() - 3));
+        } else if (tok.compare(QLatin1String("$OK"), Qt::CaseInsensitive) == 0) {
+            // $OK is a dummy placeholder for CRC (handled by library)
+            continue;
         } else {
             bool ok = false;
             quint8 b = static_cast<quint8>(tok.toUInt(&ok, 16));

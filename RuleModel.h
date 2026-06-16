@@ -14,6 +14,7 @@
 //   Supported placeholders:
 //     $ADDR  – replaced with the incoming slave address byte
 //     $ECHO  – replaced with all data bytes from the request (bytes 1..N-2)
+//     $OK    – dummy placeholder for CRC (automatically handled by library)
 enum class RuleAction {
     Reply,
     Ignore

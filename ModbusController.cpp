@@ -7,6 +7,8 @@
 #include <QDebug>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
 
 ModbusController::ModbusController(QObject *parent)
     : QObject(parent)
@@ -69,11 +71,16 @@ ModbusController::ModbusController(QObject *parent)
             const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
 
             if (f == m_lastRxFrame && !m_logLines.isEmpty() && m_logLines.last().contains(L.logIgnoredTag())) {
-                // Same frame repeated — update the existing line in-place
+                // Same frame repeated — update the existing line in-place in the UI
                 m_repeatCount++;
-                m_logLines.last() = L.logIgnoredFmt().arg(ts, hexStr, decoded).arg(m_repeatCount);
+                const QString updatedLine = L.logIgnoredFmt().arg(ts, hexStr, decoded).arg(m_repeatCount);
+                m_logLines.last() = updatedLine;
+                
+                // Still write the individual event to the file log if enabled
+                writeToLogFile(L.logIgnored1().arg(hexStr, decoded, QStringLiteral("1"))); 
+
                 emit logLinesChanged();
-                emit lastLineUpdated(m_logLines.last());
+                emit lastLineUpdated(updatedLine);
                 return;
             }
             // First occurrence of this ignored frame
@@ -213,6 +220,45 @@ void ModbusController::loadRules(const QString &path)
         appendLog(L.logLoadErr().arg(path));
 }
 
+void ModbusController::setFileLoggingEnabled(bool enabled)
+{
+    if (m_fileLoggingEnabled == enabled)
+        return;
+
+    m_fileLoggingEnabled = enabled;
+    if (m_fileLoggingEnabled) {
+        openLogFile();
+    } else {
+        if (m_logFile.isOpen()) {
+            m_logFile.close();
+        }
+    }
+    emit fileLoggingEnabledChanged();
+}
+
+void ModbusController::openLogFile()
+{
+    if (m_logFile.isOpen())
+        m_logFile.close();
+
+    QDir dir(QDir::currentPath());
+    if (!dir.exists(QStringLiteral("logs"))) {
+        dir.mkdir(QStringLiteral("logs"));
+    }
+
+    QString ts = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+    QString fileName = QStringLiteral("logs/mbus_log_%1.txt").arg(ts);
+    
+    m_logFile.setFileName(fileName);
+    if (!m_logFile.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append)) {
+        qWarning() << "ModbusController: failed to open log file" << fileName;
+        m_fileLoggingEnabled = false;
+        emit fileLoggingEnabledChanged();
+        return;
+    }
+    m_logStream.setDevice(&m_logFile);
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
@@ -220,11 +266,25 @@ void ModbusController::loadRules(const QString &path)
 void ModbusController::appendLog(const QString &line)
 {
     const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
-    m_logLines.append(QStringLiteral("[%1] %2").arg(ts, line));
+    const QString fullLine = QStringLiteral("[%1] %2").arg(ts, line);
+
+    m_logLines.append(fullLine);
     if (m_logLines.size() > kMaxLogLines)
         m_logLines.removeFirst();
+
+    writeToLogFile(line); // Use helper for file logging
+
     emit logLinesChanged();
     emit newLine(m_logLines.last());
+}
+
+void ModbusController::writeToLogFile(const QString &line)
+{
+    if (m_fileLoggingEnabled && m_logFile.isOpen()) {
+        const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+        m_logStream << QStringLiteral("[%1] %2").arg(ts, line) << Qt::endl;
+        m_logStream.flush();
+    }
 }
 
 QString ModbusController::decodeFrame(const QByteArray &f, bool isResponse)

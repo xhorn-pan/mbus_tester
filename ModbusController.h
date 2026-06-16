@@ -6,6 +6,8 @@
 #include "ModbusSerial.h"
 #include "RuleModel.h"
 #include "ModbusStateMachine.h"
+#include <QFile>
+#include <QTextStream>
 
 // ModbusController: top-level QObject exposed to QML as context property "controller".
 // Owns ModbusSerial, RuleModel, and ModbusStateMachine; wires them together.
@@ -20,6 +22,7 @@ class ModbusController : public QObject
     Q_PROPERTY(RuleModel*  ruleModel  READ ruleModel  CONSTANT)
     Q_PROPERTY(int         rxCount    READ rxCount    NOTIFY rxCountChanged)
     Q_PROPERTY(int         txCount    READ txCount    NOTIFY txCountChanged)
+    Q_PROPERTY(bool        fileLoggingEnabled READ fileLoggingEnabled WRITE setFileLoggingEnabled NOTIFY fileLoggingEnabledChanged)
 
 public:
     explicit ModbusController(QObject *parent = nullptr);
@@ -44,6 +47,9 @@ public:
     Q_INVOKABLE void saveRules(const QString &path);
     Q_INVOKABLE void loadRules(const QString &path);
 
+    bool         fileLoggingEnabled() const { return m_fileLoggingEnabled; }
+    void         setFileLoggingEnabled(bool enabled);
+
 signals:
     void portNamesChanged();
     void connectedChanged();
@@ -51,11 +57,14 @@ signals:
     void logLinesChanged();
     void rxCountChanged();
     void txCountChanged();
+    void fileLoggingEnabledChanged();
     void newLine(const QString &line);
     void lastLineUpdated(const QString &line);
 
 private:
     void appendLog(const QString &line);
+    void writeToLogFile(const QString &line);
+    void openLogFile();
     static QString decodeFrame(const QByteArray &f, bool isResponse);
 
     ModbusSerial        *m_serial     = nullptr;
@@ -72,4 +81,8 @@ private:
     QByteArray  m_lastRxFrame;
     int         m_repeatCount = 0;
     static const int kMaxLogLines = 200;
+
+    bool        m_fileLoggingEnabled = false;
+    QFile       m_logFile;
+    QTextStream m_logStream;
 };
